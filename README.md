@@ -67,3 +67,7 @@ Set `-r` to your video's frame rate. Raw video carries no colour information or 
 - Equirectangular input only. Raw camera files, such as GoPro `.360`, need converting first.
 - 10-bit 4:2:0 only. ffmpeg converts other formats on the way in, as in the example.
 - No roll control.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
