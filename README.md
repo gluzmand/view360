@@ -6,6 +6,8 @@ It does the same job as ffmpeg's `v360` filter for equirectangular footage, usin
 
 It is one Swift file with no dependencies beyond macOS.
 
+Used to process GoPro Max 2 footage. Untested with other cameras.
+
 ## Build
 
 You need a Mac with Metal and Apple's command line tools (`xcode-select --install`).
