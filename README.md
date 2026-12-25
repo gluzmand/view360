@@ -64,6 +64,82 @@ ffmpeg -v error -i input.mp4 -an -frames:v 100 -f rawvideo -pix_fmt yuv420p10le 
 
 Set `-r` to your video's frame rate. Raw video carries no colour information or sound, so add colour tags and audio in the last ffmpeg step if you need them.
 
+## Process files
+
+Save this as `reframe.sh` next to `view360`. It turns one 360 video into a 1920x1080 clip, keeping the frame rate and sound.
+
+```bash
+#!/bin/bash
+# reframe.sh INPUT OUTPUT [YAW] [PITCH] [H_FOV]
+set -eo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+in=$1; out=$2; yaw=${3:-0}; pitch=${4:-0}; fov=${5:-90}
+
+{ read -r w; read -r h; read -r fps; read -r n; } < <(ffprobe -v error -count_frames \
+  -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_read_frames \
+  -of default=nw=1:nk=1 "$in")
+
+path=$(mktemp)
+trap 'rm -f "$path"' EXIT
+awk -v n="$n" -v y="$yaw" -v p="$pitch" -v f="$fov" 'BEGIN {
+  r = atan2(0, -1) / 180; t = sin(f * r / 2) / cos(f * r / 2)
+  v = 2 * atan2(t * 1080 / 1920, 1) / r
+  for (i = 0; i < n; i++) print 0, y, p, f, v }' > "$path"
+
+ffmpeg -nostdin -v error -i "$in" -map 0:v:0 -vf scale=out_range=tv \
+    -fps_mode passthrough -f rawvideo -pix_fmt yuv420p10le - \
+  | "$here/view360" "$w" "$h" 1920 1080 "$path" \
+  | ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p10le -s 1920x1080 -r "$fps" \
+      -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -i - \
+      -i "$in" -map 0:v -map '1:a:0?' -c:v hevc_videotoolbox -profile:v main10 -q:v 80 \
+      -tag:v hvc1 -c:a copy -movflags +faststart "$out"
+```
+
+One file, looking 30 degrees right and 10 down:
+
+```sh
+chmod +x reframe.sh
+./reframe.sh input.mp4 output.mp4 30 -10
+```
+
+A folder, with the same view for every file:
+
+```sh
+mkdir -p clips
+for f in footage/*.mp4; do
+  ./reframe.sh "$f" "clips/$(basename "$f" .mp4)-view.mp4" 0 -10
+done
+```
+
+The script holds the view still. To make it move, change the `awk` part so the numbers vary from line to line, as in the example above. It expects standard (BT.709) colour and a constant frame rate.
+
+GoPro Max 2 `.360` files need converting first. Open them in GoPro Player and export a 360 (equirectangular) MP4, then use that as the input.
+
+## Use it with an agent
+
+The path file is plain text, so a coding agent such as Claude Code can aim the camera for you. Open the agent in this folder, put your 360 video in it, and paste this:
+
+```text
+Build view360 from view360.swift and read README.md for the path file format.
+
+My 360 video is input.mp4. Make a 1920x1080 clip from it, about 15 seconds
+long, that follows [the skier in the blue jacket]. Keep the frame rate and
+the sound.
+
+1. Extract a few still frames and look at them. Tell me what is in the video
+   and which part you would use.
+2. Work out the yaw and pitch of the subject about twice a second. In a 360
+   frame, yaw = (x / width - 0.5) * 360 and pitch = (0.5 - y / height) * 180.
+3. Write a path file with one line per frame. Smooth it so the camera moves
+   gently, and watch for the jump where yaw goes from 180 to -180.
+4. Render the clip, then look at stills from the result. If the subject is
+   cut off or off centre, fix the path and render again.
+
+Do not change input.mp4.
+```
+
+Change the part in brackets to name who or what to follow, and the length or size to suit.
+
 ## Limits
 
 - Equirectangular input only. Raw camera files, such as GoPro `.360`, need converting first.
